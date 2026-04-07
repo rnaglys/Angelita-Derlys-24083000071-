@@ -1,0 +1,56 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: fullstack_db
+    environment:
+      POSTGRES_USER: ${DB_USER:-user}
+      POSTGRES_PASSWORD: ${DB_PASS:-password}
+      POSTGRES_DB: ${DB_NAME:-fullstack}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  backend:
+    image: golang:1.21-alpine
+    container_name: fullstack_backend
+    working_dir: /app
+    volumes:
+      - ./backend:/app
+    environment:
+      - DB_HOST=db
+      - DB_PORT=${DB_PORT:-5432}
+      - DB_USER=${DB_USER:-user}
+      - DB_PASS=${DB_PASS:-password}
+      - DB_NAME=${DB_NAME:-fullstack}
+      - PORT=${PORT:-8080}
+    ports:
+      - "${PORT:-8080}:${PORT:-8080}"
+    depends_on:
+      - db
+    # We use go run for development. In production we use the built binary.
+    # We also install golang-migrate to run migrations.
+    command: >
+      sh -c "go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest &&
+             migrate -path /app/migrations -database \"postgres://$${DB_USER}:$${DB_PASS}@db:$${DB_PORT}/$${DB_NAME}?sslmode=disable\" up &&
+             go run ./cmd/server/main.go"
+
+  frontend:
+    image: node:20-alpine
+    container_name: fullstack_frontend
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_URL=http://localhost:8080
+    command: >
+      sh -c "npm install && npm run dev -- --host 0.0.0.0"
+
+volumes:
+  postgres_data:
